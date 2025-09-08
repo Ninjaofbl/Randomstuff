@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Transit Map</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            padding: 2rem;
+            overflow: hidden;
+        }
+        .container {
+            max-width: 900px;
+            width: 100%;
+        }
+        #map-canvas {
+            border-radius: 1rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            background-color: #2d3748;
+        }
+        #info-panel {
+            min-height: 100px;
+        }
+        /* Custom scrollbar for info panel */
+        #info-panel div {
+            max-height: 300px;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: #4a5568 #2d3748;
+        }
+        #info-panel div::-webkit-scrollbar {
+            width: 8px;
+        }
+        #info-panel div::-webkit-scrollbar-track {
+            background: #2d3748;
+            border-radius: 10px;
+        }
+        #info-panel div::-webkit-scrollbar-thumb {
+            background-color: #4a5568;
+            border-radius: 10px;
+            border: 2px solid #2d3748;
+        }
+    </style>
+</head>
+<body class="p-8 text-gray-100">
+
+    <div class="container mx-auto p-6 bg-gray-800 rounded-2xl shadow-lg flex flex-col items-center">
+        <!-- Header -->
+        <header class="text-center mb-6 w-full">
+            <h1 class="text-3xl sm:text-4xl md:text-5xl font-bold text-teal-400 mb-2">Hope Valley Transit Map</h1>
+            <h2> Created by: Google Gemini </h2>
+            <h2> From my Cities Skylines 2 City </h2>
+            <p class="text-gray-400">Use the mouse wheel to zoom. Click and drag to pan.</p>
+        </header>
+
+        <!-- Legend, Info Panel, and Controls -->
+        <div class="w-full flex flex-col sm:flex-row justify-between items-center mb-6 space-y-4 sm:space-y-0 sm:space-x-4">
+            <!-- Legend -->
+            <div class="p-4 bg-gray-900 rounded-lg shadow-inner w-full sm:w-1/2">
+                <h2 class="font-semibold text-lg text-teal-400 mb-2">Legend</h2>
+                <div class="grid grid-cols-2 gap-2 text-sm">
+                    <div class="flex items-center space-x-2"><div class="w-4 h-4 rounded-full bg-cyan-400"></div><span>Line 1, 6</span></div>
+                    <div class="flex items-center space-x-2"><div class="w-4 h-4 rounded-full bg-blue-500"></div><span>Line 2, 12</span></div>
+                    <div class="flex items-center space-x-2"><div class="w-4 h-4 rounded-full bg-green-500"></div><span>Line 3, 10, 14, 20</span></div>
+                    <div class="flex items-center space-x-2"><div class="w-4 h-4 rounded-full bg-yellow-500"></div><span>Line 4, 9</span></div>
+                    <div class="flex items-center space-x-2"><div class="w-4 h-4 rounded-full bg-purple-500"></div><span>Line 5, 7, 18</span></div>
+                    <div class="flex items-center space-x-2"><div class="w-4 h-4 rounded-full bg-pink-500"></div><span>Line 11, 15, 17</span></div>
+                    <div class="flex items-center space-x-2"><div class="w-4 h-4 rounded-full bg-gray-500"></div><span>Line 13, 19, 21, 23</span></div>
+                    <div class="flex items-center space-x-2"><div class="w-4 h-4 rounded-full bg-white"></div><span>Line 22</span></div>
+                </div>
+            </div>
+
+            <!-- Info Panel -->
+            <div id="info-panel" class="p-4 bg-gray-900 rounded-lg shadow-inner w-full sm:w-1/2 transition-all duration-300">
+                <p id="info-text" class="text-gray-400">Click on a station to see details.</p>
+            </div>
+        </div>
+        
+        <button id="reset-button" class="mt-4 px-4 py-2 bg-teal-500 text-white rounded-full hover:bg-teal-600 transition-colors duration-200 shadow-md">Reset View</button>
+
+        <!-- Canvas for the map -->
+        <canvas id="map-canvas" class="w-full h-[600px] mt-6"></canvas>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const canvas = document.getElementById('map-canvas');
+            const ctx = canvas.getContext('2d');
+            const infoText = document.getElementById('info-text');
+            const resetButton = document.getElementById('reset-button');
+
+            const mapData = {
+                "lines": {
+                    "1": { "color": "rgb(4, 207, 207)", "stops": ["FR Train Station", "Medium Train Station", "Keswick", "Local Bus Station", "Bus Station", "17 Hickorywood Street", "285 Pinewood Center St", "45 Castlewood Street", "71 Cranberry Street", "11 Cranberry Street", "72 Cranberry Street", "Local Bus Station", "Small Bus Station (HV)", "FR Train Station", "EE Train Station"] },
+                    "2": { "color": "rgb(59, 130, 246)", "stops": ["FR Train Station", "Small Train Station", "Danville", "Small Bus Station (HV)", "Small Bus Station (Tukerville)", "1067 Birchdale Street", "175 Silverbrook Street", "91 Silverbrook Street", "451 Crossing Blvd", "351 Crossing Blvd", "285 Crossing Blvd", "30 Backdoor Blvd", "970 Goldenrod Street", "128 Aspen Street", "Small Bus Station (Tukerville)", "44 Hickorywood Street", "106 Hickorywood Street", "180 Hickorywood Street", "238 Hickorywood Street", "Small Bus Station (Tukerville)", "12 Cranberry Street", "72 Cranberry Street", "46 Castlewood Street", "70 Foggy Street", "41 Honeybrook Street", "168 Park Street", "244 Park Street", "134 Victoria Street", "6 Kent Street", "207 Cedar Street", "155 Cedar Street"] },
+                    "3": { "color": "rgb(34, 197, 94)", "stops": ["Local Bus Station", "1067 Birchdale Street", "991 Birchdale Street", "941 Birchdale Street", "Local Bus Station", "797 Birchdale Street", "575 Birchdale Street", "111 Lafayette Street", "33 Cooper Street", "108 Brookside Street", "576 Birchdale Street", "798 Birchdale Street", "942 Birchdale Street", "992 Birchdale Street", "1068 Birchdale Street", "1220 Birchdale Street", "1201 Birchdale Street", "Keswick", "111 Lafayette Street", "33 Cooper Street", "Bus Station"] },
+                    "4": { "color": "rgb(234, 179, 8)", "stops": ["Local Bus Station", "128 Aspen Street", "Small Bus Station", "941 Birchdale Street", "128 Aspen Street", "214 Crossing Blvd", "308 Crossing Blvd", "366 Crossing Blvd", "472 Crossing Blvd", "Medium Train Station", "38 Chester Street", "78 Willow Street", "140 Willow Street", "196 Willow Street", "12 Briarfield Street", "60 Briarfield Street", "146 Briarfield Street", "38 Garland Street", "114 Garland Street", "284 Industrial Pkwy", "125 Green Street", "27 Green Street", "41 Autumn Street", "13 Autumn Street"] },
+                    "5": { "color": "rgb(168, 85, 247)", "stops": ["Local Bus Station", "Small Bus Station (Tukerville)", "229 Sledding Way", "70 Foggy Street", "492 Pinewood Main St", "Bus Station", "109 Embershade Street", "27 Hazelbrook Street", "961 Ironwood Blvd", "467 Pinewood Main St", "281 Pinewood Main St"] },
+                    "6": { "color": "rgb(4, 207, 207)", "stops": ["Local Bus Station", "Small Bus Station (HV)"] },
+                    "7": { "color": "rgb(168, 85, 247)", "stops": ["Local Bus Station", "Small Bus Station (Tukerville)", "462 Pinewood Center St", "671 University Pkwy", "Small Bus Station (Tukerville)", "188 Powerhouse Way", "702 University Pkwy", "571 Pinewood Center St", "461 Pinewood Center St", "403 Airport Pkwy"] },
+                    "8": { "color": "rgb(249, 115, 22)", "stops": ["Small Bus Station (Tukerville)", "480 Middle Street", "105 Middle Street", "315 Silverbrook Street", "789 Backdoor Blvd", "519 Backdoor Blvd", "353 Backdoor Blvd", "94 Backdoor Blvd", "75 Bayview Street", "239 Powerhouse Way", "187 Powerhouse Way", "117 Powerhouse Way", "105 Milestone Road", "85 Brightwater Street", "220 Jasmine Street"] },
+                    "9": { "color": "rgb(234, 179, 8)", "stops": ["Small Bus Station (Tukerville)", "58 Castlewood Street", "702 University Pkwy", "545 Pinewood Center St", "419 Pinewood Center St", "Bus Station", "244 Cedar Street", "92 Pinewood Center St", "312 Pinewood Center St", "462 Pinewood Center St", "546 Pinewood Center St", "671 University Pkwy", "57 Castlewood Street"] },
+                    "10": { "color": "rgb(34, 197, 94)", "stops": ["Bus Station", "72 Victoria Street", "132 Victoria Street", "18 Cooper Street", "474 Foggy Street", "44 Castlewood Street", "72 Foggy Street", "Bus Station", "71 Foggy Street", "43 Castlewood Street", "473 Foggy Street", "17 Cooper Street", "28 Bluejay Street", "78 Bluejay Street", "30 Victoria Street", "72 Victoria Street"] },
+                    "11": { "color": "rgb(236, 72, 153)", "stops": ["Local Bus Station", "573 Main St", "334 Lafayette Street", "704 Goldenrod Street", "119 Middle Street", "70 Highland Street", "127 Main St", "Small Bus Station (HV)", "60 Holly Street", "134 Holly Street", "105 Hickorywood Street", "27 Hickorywood Street", "128 Main St", "67 Highland Street", "120 Middle Street", "Small Bus Station (PC)", "339 Beech Street", "231 Beech Street", "216 Manor Street", "758 Main St", "213 Manor Street", "1338 Cherrydale Street", "186 Sunset Street", "334 Sunset Street", "299 Hickory Street"] },
+                    "12": { "color": "rgb(59, 130, 246)", "stops": ["Small Bus Station (PC)", "671 University Pkwy", "702 University Pkwy", "545 Pinewood Center St", "546 Pinewood Center St", "419 Pinewood Center St"] },
+                    "13": { "color": "rgb(107, 114, 128)", "stops": ["Small Bus Station (PC)", "58 Castlewood Street", "57 Castlewood Street"] },
+                    "14": { "color": "rgb(34, 197, 94)", "stops": ["Small Bus Station (PC)", "Bus Station"] },
+                    "15": { "color": "rgb(236, 72, 153)", "stops": ["Small Train Station", "880 Harley Blvd", "136 Hickory Street", "238 Hickory Street", "879 Harley Blvd", "293 Manor Street", "213 Manor Street", "57 Manor Street", "216 Manor Street", "294 Manor Street", "410 Manor Street"] },
+                    "16": { "color": "rgb(249, 115, 22)", "stops": ["Medium Train Station", "38 Chester Street", "84 Merrivale Street", "47 Poplar Street", "114 Silverbrook Street", "262 Silverbrook Street"] },
+                    "17": { "color": "rgb(236, 72, 153)", "stops": ["Medium Train Station", "Bus Station", "92 Pinewood Center St", "960 Ironwood Blvd", "182 Firthmore Street", "43 Daffodil Street", "17 Hickorywood Street", "180 Hickorywood Street", "218 Hickorywood Street", "374 Hickorywood Street", "269 Cedar Street", "92 Pinewood Center St", "288 Pinewood Center St", "495 Sterling Street", "768 Ironwood Blvd", "844 Ironwood Blvd", "960 Ironwood Blvd"] },
+                    "18": { "color": "rgb(168, 85, 247)", "stops": ["Local Bus Station", "848 Cherrydale Street", "879 Harley Blvd", "Small Train Station"] },
+                    "19": { "color": "rgb(107, 114, 128)", "stops": ["Medium Train Station", "38 Chester Street"] },
+                    "20": { "color": "rgb(34, 197, 94)", "stops": ["Small Bus Station (PC)", "16 Hope Place Pkwy", "449 University Pkwy", "Small Bus Station (PC)", "139 Heather Street", "125 Highland Street", "142 Highland Street", "450 University Pkwy"] },
+                    "21": { "color": "rgb(107, 114, 128)", "stops": ["Bus Station", "490 Pinewood Main St", "961 Ironwood Blvd", "467 Pinewood Main St", "281 Pinewood Main St", "960 Ironwood Blvd", "69 Foggy Street", "71 Foggy Street", "7 Foggy Street", "196 Pinewood Main St", "252 Pinewood Main St", "Bus Station", "362 Pinewood Main St", "490 Pinewood Main St", "562 Pinewood Main St", "109 Embershade Street", "27 Hazelbrook Street", "961 Ironwood Blvd", "467 Pinewood Main St", "361 Pinewood Main St"] },
+                    "22": { "color": "rgb(255, 255, 255)", "stops": ["403 Airport Pkwy", "339 Beech Street", "231 Beech Street", "228 Beech Street", "136 Hickory Street", "409 Airport Pkwy", "690 Airport Pkwy", "106 Deerhurst Street", "112 Camberwell Street", "409 Airport Pkwy", "55 Cherrydale Street", "98 Crest Street", "390 University Pkwy", "873 Beech Street", "605 Beech Street", "339 Beech Street", "231 Beech Street", "136 Hickory Street", "46 Forrest Street", "368 Beech Street", "626 Beech Street", "403 Airport Pkwy"] },
+                    "23": { "color": "rgb(107, 114, 128)", "stops": ["Small Bus Station (HV)", "229 Sledding Way", "14 Barlow Street", "76 Barlow Street", "162 Barlow Street", "208 Barlow Street", "Small Bus Station (HV)", "207 Barlow Street", "159 Barlow Street", "75 Barlow Street", "13 Barlow Street", "69 Beechwood Street", "416 Belmont Street", "112 Hickory Street", "154 Pinehurst Street"] }
+                }
+            };
+            
+            const layout = {
+                // Hubs and major junctions
+                "FR Train Station": { x: 100, y: 350 },
+                "Medium Train Station": { x: 100, y: 500 },
+                "Small Train Station": { x: 100, y: 650 },
+                "EE Train Station": { x: 100, y: 800 },
+                "Keswick": { x: 250, y: 350 },
+                "Danville": { x: 250, y: 800 },
+                "Local Bus Station": { x: 400, y: 250 },
+                "Bus Station": { x: 700, y: 250 },
+                "Small Bus Station (HV)": { x: 400, y: 550 },
+                "Small Bus Station (Tukerville)": { x: 550, y: 600 },
+                "Small Bus Station (PC)": { x: 700, y: 550 },
+                
+                // Line 1
+                "17 Hickorywood Street": { x: 650, y: 200 },
+                "285 Pinewood Center St": { x: 700, y: 200 },
+                "45 Castlewood Street": { x: 750, y: 200 },
+                "71 Cranberry Street": { x: 800, y: 200 },
+                "11 Cranberry Street": { x: 850, y: 200 },
+                "72 Cranberry Street": { x: 900, y: 200 },
+                
+                // Line 2
+                "1067 Birchdale Street": { x: 450, y: 650 },
+                "175 Silverbrook Street": { x: 450, y: 700 },
+                "91 Silverbrook Street": { x: 450, y: 750 },
+                "451 Crossing Blvd": { x: 500, y: 750 },
+                "351 Crossing Blvd": { x: 500, y: 800 },
+                "285 Crossing Blvd": { x: 500, y: 850 },
+                "30 Backdoor Blvd": { x: 500, y: 900 },
+                "970 Goldenrod Street": { x: 500, y: 950 },
+                "128 Aspen Street": { x: 500, y: 1000 },
+                "44 Hickorywood Street": { x: 500, y: 1050 },
+                "106 Hickorywood Street": { x: 500, y: 1100 },
+                "180 Hickorywood Street": { x: 500, y: 1150 },
+                "238 Hickorywood Street": { x: 500, y: 1200 },
+                "12 Cranberry Street": { x: 500, y: 1250 },
+                "46 Castlewood Street": { x: 500, y: 1300 },
+                "70 Foggy Street": { x: 500, y: 1350 },
+                "41 Honeybrook Street": { x: 500, y: 1400 },
+                "168 Park Street": { x: 500, y: 1450 },
+                "244 Park Street": { x: 500, y: 1500 },
+                "134 Victoria Street": { x: 500, y: 1550 },
+                "6 Kent Street": { x: 500, y: 1600 },
+                "207 Cedar Street": { x: 500, y: 1650 },
+                "155 Cedar Street": { x: 500, y: 1700 },
+                
+                // Line 3
+                "111 Lafayette Street": { x: 450, y: 250 },
+                "33 Cooper Street": { x: 500, y: 250 },
+                "108 Brookside Street": { x: 550, y: 250 },
+                "576 Birchdale Street": { x: 600, y: 250 },
+                "798 Birchdale Street": { x: 650, y: 250 },
+                "942 Birchdale Street": { x: 700, y: 250 },
+                "992 Birchdale Street": { x: 750, y: 250 },
+                "1068 Birchdale Street": { x: 800, y: 250 },
+                "1220 Birchdale Street": { x: 850, y: 250 },
+                "1201 Birchdale Street": { x: 900, y: 250 },
+                "991 Birchdale Street": { x: 950, y: 250 },
+                "941 Birchdale Street": { x: 1000, y: 250 },
+                "797 Birchdale Street": { x: 1050, y: 250 },
+                "575 Birchdale Street": { x: 1100, y: 250 },
+                
+                // Line 4
+                "128 Aspen Street": { x: 400, y: 300 },
+                "Small Bus Station": { x: 400, y: 350 },
+                "214 Crossing Blvd": { x: 350, y: 400 },
+                "308 Crossing Blvd": { x: 350, y: 450 },
+                "366 Crossing Blvd": { x: 350, y: 500 },
+                "472 Crossing Blvd": { x: 350, y: 550 },
+                "38 Chester Street": { x: 200, y: 550 },
+                "78 Willow Street": { x: 200, y: 600 },
+                "140 Willow Street": { x: 200, y: 650 },
+                "196 Willow Street": { x: 200, y: 700 },
+                "12 Briarfield Street": { x: 200, y: 750 },
+                "60 Briarfield Street": { x: 200, y: 800 },
+                "146 Briarfield Street": { x: 200, y: 850 },
+                "38 Garland Street": { x: 200, y: 900 },
+                "114 Garland Street": { x: 200, y: 950 },
+                "284 Industrial Pkwy": { x: 200, y: 1000 },
+                "125 Green Street": { x: 200, y: 1050 },
+                "27 Green Street": { x: 200, y: 1100 },
+                "41 Autumn Street": { x: 200, y: 1150 },
+                "13 Autumn Street": { x: 200, y: 1200 },
+                
+                // Line 5
+                "229 Sledding Way": { x: 550, y: 650 },
+                "492 Pinewood Main St": { x: 650, y: 500 },
+                "70 Foggy Street": { x: 650, y: 550 },
+                "109 Embershade Street": { x: 750, y: 500 },
+                "27 Hazelbrook Street": { x: 800, y: 500 },
+                "961 Ironwood Blvd": { x: 850, y: 500 },
+                "467 Pinewood Main St": { x: 900, y: 500 },
+                "281 Pinewood Main St": { x: 950, y: 500 },
+                
+                // Line 6
+                // Direct line between hubs, no intermediate stops
+                
+                // Line 7
+                "462 Pinewood Center St": { x: 650, y: 650 },
+                "671 University Pkwy": { x: 650, y: 700 },
+                "188 Powerhouse Way": { x: 650, y: 750 },
+                "702 University Pkwy": { x: 650, y: 800 },
+                "571 Pinewood Center St": { x: 650, y: 850 },
+                "461 Pinewood Center St": { x: 650, y: 900 },
+                "403 Airport Pkwy": { x: 650, y: 950 },
+                
+                // Line 8
+                "480 Middle Street": { x: 550, y: 650 },
+                "105 Middle Street": { x: 550, y: 700 },
+                "315 Silverbrook Street": { x: 550, y: 750 },
+                "789 Backdoor Blvd": { x: 550, y: 800 },
+                "519 Backdoor Blvd": { x: 550, y: 850 },
+                "353 Backdoor Blvd": { x: 550, y: 900 },
+                "94 Backdoor Blvd": { x: 550, y: 950 },
+                "75 Bayview Street": { x: 550, y: 1000 },
+                "239 Powerhouse Way": { x: 550, y: 1050 },
+                "187 Powerhouse Way": { x: 550, y: 1100 },
+                "117 Powerhouse Way": { x: 550, y: 1150 },
+                "105 Milestone Road": { x: 550, y: 1200 },
+                "85 Brightwater Street": { x: 550, y: 1250 },
+                "220 Jasmine Street": { x: 550, y: 1300 },
+                
+                // Line 9
+                "58 Castlewood Street": { x: 650, y: 600 },
+                "702 University Pkwy": { x: 650, y: 650 },
+                "545 Pinewood Center St": { x: 650, y: 700 },
+                "419 Pinewood Center St": { x: 650, y: 750 },
+                "244 Cedar Street": { x: 750, y: 300 },
+                "92 Pinewood Center St": { x: 800, y: 300 },
+                "312 Pinewood Center St": { x: 850, y: 300 },
+                "462 Pinewood Center St": { x: 900, y: 300 },
+                "546 Pinewood Center St": { x: 950, y: 300 },
+                "671 University Pkwy": { x: 1000, y: 300 },
+                "57 Castlewood Street": { x: 1050, y: 300 },
+                
+                // Line 10
+                "72 Victoria Street": { x: 750, y: 350 },
+                "132 Victoria Street": { x: 800, y: 350 },
+                "18 Cooper Street": { x: 850, y: 350 },
+                "474 Foggy Street": { x: 900, y: 350 },
+                "44 Castlewood Street": { x: 950, y: 350 },
+                "72 Foggy Street": { x: 1000, y: 350 },
+                "71 Foggy Street": { x: 1050, y: 350 },
+                "43 Castlewood Street": { x: 1100, y: 350 },
+                "473 Foggy Street": { x: 1150, y: 350 },
+                "17 Cooper Street": { x: 1200, y: 350 },
+                "28 Bluejay Street": { x: 1250, y: 350 },
+                "78 Bluejay Street": { x: 1300, y: 350 },
+                "30 Victoria Street": { x: 1350, y: 350 },
+                
+                // Line 11
+                "573 Main St": { x: 300, y: 250 },
+                "334 Lafayette Street": { x: 300, y: 300 },
+                "704 Goldenrod Street": { x: 300, y: 350 },
+                "119 Middle Street": { x: 300, y: 400 },
+                "70 Highland Street": { x: 300, y: 450 },
+                "127 Main St": { x: 300, y: 500 },
+                "60 Holly Street": { x: 300, y: 550 },
+                "134 Holly Street": { x: 300, y: 600 },
+                "105 Hickorywood Street": { x: 300, y: 650 },
+                "27 Hickorywood Street": { x: 300, y: 700 },
+                "128 Main St": { x: 300, y: 750 },
+                "67 Highland Street": { x: 300, y: 800 },
+                "120 Middle Street": { x: 300, y: 850 },
+                "339 Beech Street": { x: 800, y: 600 },
+                "231 Beech Street": { x: 800, y: 650 },
+                "216 Manor Street": { x: 800, y: 700 },
+                "758 Main St": { x: 800, y: 750 },
+                "213 Manor Street": { x: 800, y: 800 },
+                "1338 Cherrydale Street": { x: 800, y: 850 },
+                "186 Sunset Street": { x: 800, y: 900 },
+                "334 Sunset Street": { x: 800, y: 950 },
+                "299 Hickory Street": { x: 800, y: 1000 },
+                
+                // Line 12
+                "671 University Pkwy": { x: 750, y: 600 },
+                "702 University Pkwy": { x: 750, y: 650 },
+                "545 Pinewood Center St": { x: 750, y: 700 },
+                "546 Pinewood Center St": { x: 750, y: 750 },
+                "419 Pinewood Center St": { x: 750, y: 800 },
+                
+                // Line 13
+                "58 Castlewood Street": { x: 700, y: 600 },
+                "57 Castlewood Street": { x: 700, y: 650 },
+                
+                // Line 14
+                // Direct line between hubs
+                
+                // Line 15
+                "880 Harley Blvd": { x: 150, y: 600 },
+                "136 Hickory Street": { x: 150, y: 650 },
+                "238 Hickory Street": { x: 150, y: 700 },
+                "879 Harley Blvd": { x: 150, y: 750 },
+                "293 Manor Street": { x: 150, y: 800 },
+                "213 Manor Street": { x: 150, y: 850 },
+                "57 Manor Street": { x: 150, y: 900 },
+                "216 Manor Street": { x: 150, y: 950 },
+                "294 Manor Street": { x: 150, y: 1000 },
+                "410 Manor Street": { x: 150, y: 1050 },
+                
+                // Line 16
+                "38 Chester Street": { x: 250, y: 500 },
+                "84 Merrivale Street": { x: 250, y: 550 },
+                "47 Poplar Street": { x: 250, y: 600 },
+                "114 Silverbrook Street": { x: 250, y: 650 },
+                "262 Silverbrook Street": { x: 250, y: 700 },
+                
+                // Line 17
+                "92 Pinewood Center St": { x: 800, y: 300 },
+                "960 Ironwood Blvd": { x: 850, y: 300 },
+                "182 Firthmore Street": { x: 900, y: 300 },
+                "43 Daffodil Street": { x: 950, y: 300 },
+                "17 Hickorywood Street": { x: 1000, y: 300 },
+                "180 Hickorywood Street": { x: 1050, y: 300 },
+                "218 Hickorywood Street": { x: 1100, y: 300 },
+                "374 Hickorywood Street": { x: 1150, y: 300 },
+                "269 Cedar Street": { x: 1200, y: 300 },
+                "288 Pinewood Center St": { x: 1250, y: 300 },
+                "495 Sterling Street": { x: 1300, y: 300 },
+                "768 Ironwood Blvd": { x: 1350, y: 300 },
+                "844 Ironwood Blvd": { x: 1400, y: 300 },
+                
+                // Line 18
+                "848 Cherrydale Street": { x: 400, y: 300 },
+                "879 Harley Blvd": { x: 400, y: 350 },
+                
+                // Line 19
+                "38 Chester Street": { x: 250, y: 500 },
+                
+                // Line 20
+                "16 Hope Place Pkwy": { x: 750, y: 600 },
+                "449 University Pkwy": { x: 750, y: 650 },
+                "139 Heather Street": { x: 750, y: 700 },
+                "125 Highland Street": { x: 750, y: 750 },
+                "142 Highland Street": { x: 750, y: 800 },
+                "450 University Pkwy": { x: 750, y: 850 },
+                
+                // Line 21
+                "490 Pinewood Main St": { x: 800, y: 350 },
+                "961 Ironwood Blvd": { x: 850, y: 350 },
+                "467 Pinewood Main St": { x: 900, y: 350 },
+                "281 Pinewood Main St": { x: 950, y: 350 },
+                "69 Foggy Street": { x: 1000, y: 350 },
+                "71 Foggy Street": { x: 1050, y: 350 },
+                "7 Foggy Street": { x: 1100, y: 350 },
+                "196 Pinewood Main St": { x: 1150, y: 350 },
+                "252 Pinewood Main St": { x: 1200, y: 350 },
+                "362 Pinewood Main St": { x: 1250, y: 350 },
+                "562 Pinewood Main St": { x: 1300, y: 350 },
+                "109 Embershade Street": { x: 1350, y: 350 },
+                "27 Hazelbrook Street": { x: 1400, y: 350 },
+                "361 Pinewood Main St": { x: 1450, y: 350 },
+                "124 Foggy Street": { x: 1500, y: 350 },
+                "334 Pinewood Main St": { x: 1550, y: 350 },
+                "584 Pinewood Main St": { x: 1600, y: 350 },
+                "117 Tram Track": { x: 1650, y: 350 },
+                "19 Hickorywood Street": { x: 1700, y: 350 },
+                "118 Tram Track": { x: 1750, y: 350 },
+                "583 Pinewood Main St": { x: 1800, y: 350 },
+                "333 Pinewood Main St": { x: 1850, y: 350 },
+                "123 Foggy Street": { x: 1900, y: 350 },
+                
+                // Line 22
+                "690 Airport Pkwy": { x: 900, y: 750 },
+                "106 Deerhurst Street": { x: 900, y: 800 },
+                "112 Camberwell Street": { x: 900, y: 850 },
+                "409 Airport Pkwy": { x: 900, y: 900 },
+                "55 Cherrydale Street": { x: 900, y: 950 },
+                "98 Crest Street": { x: 900, y: 1000 },
+                "390 University Pkwy": { x: 900, y: 1050 },
+                "873 Beech Street": { x: 900, y: 1100 },
+                "605 Beech Street": { x: 900, y: 1150 },
+                "46 Forrest Street": { x: 900, y: 1200 },
+                "368 Beech Street": { x: 900, y: 1250 },
+                "626 Beech Street": { x: 900, y: 1300 },
+                
+                // Line 23
+                "154 Pinehurst Street": { x: 500, y: 450 },
+                "14 Barlow Street": { x: 500, y: 500 },
+                "76 Barlow Street": { x: 500, y: 550 },
+                "162 Barlow Street": { x: 500, y: 600 },
+                "208 Barlow Street": { x: 500, y: 650 },
+                "207 Barlow Street": { x: 500, y: 700 },
+                "159 Barlow Street": { x: 500, y: 750 },
+                "75 Barlow Street": { x: 500, y: 800 },
+                "13 Barlow Street": { x: 500, y: 850 },
+                "69 Beechwood Street": { x: 500, y: 900 },
+                "416 Belmont Street": { x: 500, y: 950 },
+                "112 Hickory Street": { x: 500, y: 1000 },
+                
+            };
+
+            let stops = [];
+            let scale = 1;
+            const defaultScale = 0.35;
+            let offsetX = 0;
+            let offsetY = 0;
+            let isDragging = false;
+            let lastMouseX = 0;
+            let lastMouseY = 0;
+            const mapWidth = 2000;
+            const mapHeight = 1500;
+
+            function resizeCanvas() {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                canvas.width = rect.width;
+                canvas.height = rect.height;
+                resetView();
+            }
+
+            function drawMap() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = "#2d3748";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.save();
+                ctx.translate(offsetX, offsetY);
+                ctx.scale(scale, scale);
+
+                stops = [];
+
+                // Draw lines and their paths
+                for (const lineId in mapData.lines) {
+                    const lineInfo = mapData.lines[lineId];
+                    const lineStops = lineInfo.stops;
+                    
+                    if (lineStops.length < 2) continue;
+                    
+                    ctx.beginPath();
+                    let firstStop = layout[lineStops[0]];
+                    if (!firstStop) continue;
+                    ctx.moveTo(firstStop.x, firstStop.y);
+                    
+                    for (let i = 1; i < lineStops.length; i++) {
+                        const nextStop = layout[lineStops[i]];
+                        if (!nextStop) continue;
+                        ctx.lineTo(nextStop.x, nextStop.y);
+                    }
+                    
+                    ctx.strokeStyle = lineInfo.color;
+                    ctx.lineWidth = 10;
+                    ctx.lineCap = 'round';
+                    ctx.stroke();
+                }
+
+                // Draw all stops and labels
+                for (const stopName in layout) {
+                    const pos = layout[stopName];
+                    const x = pos.x;
+                    const y = pos.y;
+                    
+                    const isHub = ["Local Bus Station", "Small Bus Station (HV)", "Small Bus Station (Tukerville)", "Small Bus Station (PC)", "Bus Station", "FR Train Station", "Medium Train Station", "EE Train Station", "Small Train Station", "Keswick", "Danville"].includes(stopName);
+                    const radius = isHub ? 15 : 10;
+
+                    ctx.save();
+                    ctx.translate(x, y);
+                    ctx.rotate(-Math.PI / 6); // 30-degree angle for the text
+
+                    // Draw a semi-transparent background for the text
+                    ctx.font = `${18 / scale}px Inter`;
+                    const textMetrics = ctx.measureText(stopName);
+                    const textWidth = textMetrics.width;
+                    const textHeight = parseInt(ctx.font, 10);
+                    const padding = 5 / scale;
+                    const rectWidth = textWidth + padding * 2;
+                    const rectHeight = textHeight + padding * 2;
+
+                    const rectX = 15 / scale;
+                    const rectY = -15 / scale;
+
+                    ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+                    ctx.fillRect(rectX, rectY, rectWidth, rectHeight);
+
+                    // Draw the text
+                    ctx.fillStyle = "#FFFFFF";
+                    ctx.textAlign = 'left';
+                    ctx.textBaseline = 'middle';
+                    
+                    ctx.fillText(stopName, rectX + padding, rectY + rectHeight / 2);
+                    
+                    ctx.restore();
+
+                    // Draw the stop circle
+                    ctx.beginPath();
+                    ctx.arc(x, y, radius, 0, 2 * Math.PI);
+                    ctx.fillStyle = "#e2e8f0";
+                    ctx.fill();
+                    ctx.lineWidth = 4;
+                    ctx.strokeStyle = "#4a5568";
+                    ctx.stroke();
+                    
+                    stops.push({ name: stopName, x: x, y: y, radius: 20 / scale });
+                }
+
+                ctx.restore();
+            }
+
+            function getClickedStop(mouseX, mouseY) {
+                const mapMouseX = (mouseX - offsetX) / scale;
+                const mapMouseY = (mouseY - offsetY) / scale;
+                for (const stop of stops) {
+                    const dist = Math.sqrt((mapMouseX - stop.x) ** 2 + (mapMouseY - stop.y) ** 2);
+                    if (dist < stop.radius) {
+                        return stop;
+                    }
+                }
+                return null;
+            }
+
+            function showInfo(stop) {
+                let infoContent = `<h3 class="font-bold text-lg text-white mb-2">${stop.name}</h3>`;
+                const servingLines = [];
+
+                for (const lineId in mapData.lines) {
+                    if (mapData.lines[lineId].stops.includes(stop.name)) {
+                        servingLines.push(lineId);
+                    }
+                }
+
+                if (servingLines.length > 0) {
+                    infoContent += `<div class="space-y-4">`;
+                    servingLines.forEach(lineId => {
+                        const lineInfo = mapData.lines[lineId];
+                        const stops = lineInfo.stops;
+                        infoContent += `
+                            <div>
+                                <h4 class="font-semibold text-sm text-teal-300">Line ${lineId} Stops:</h4>
+                                <ul class="list-disc list-inside text-gray-400 text-sm">`;
+                        stops.forEach(stop => {
+                            infoContent += `<li>${stop}</li>`;
+                        });
+                        infoContent += `</ul></div>`;
+                    });
+                    infoContent += `</div>`;
+                } else {
+                    infoContent += `<p class="text-gray-400">No known connections at this station.</p>`;
+                }
+                infoText.innerHTML = infoContent;
+            }
+
+            function handleZoom(event) {
+                event.preventDefault();
+                const zoomFactor = 1.1;
+                const oldScale = scale;
+                const mouseX = event.clientX - canvas.getBoundingClientRect().left;
+                const mouseY = event.clientY - canvas.getBoundingClientRect().top;
+
+                if (event.deltaY < 0) { // Zoom in
+                    scale *= zoomFactor;
+                } else { // Zoom out
+                    scale /= zoomFactor;
+                }
+
+                // Limit zoom
+                scale = Math.max(0.2, Math.min(2.5, scale));
+
+                offsetX = mouseX - (mouseX - offsetX) * (scale / oldScale);
+                offsetY = mouseY - (mouseY - offsetY) * (scale / oldScale);
+                drawMap();
+            }
+
+            function handlePanStart(event) {
+                isDragging = true;
+                lastMouseX = event.clientX;
+                lastMouseY = event.clientY;
+                canvas.style.cursor = 'grabbing';
+            }
+
+            function handlePan(event) {
+                if (isDragging) {
+                    const deltaX = event.clientX - lastMouseX;
+                    const deltaY = event.clientY - lastMouseY;
+                    offsetX += deltaX;
+                    offsetY += deltaY;
+                    lastMouseX = event.clientX;
+                    lastMouseY = event.clientY;
+                    drawMap();
+                }
+            }
+
+            function handlePanEnd() {
+                isDragging = false;
+                canvas.style.cursor = 'grab';
+            }
+
+            function resetView() {
+                scale = defaultScale;
+                offsetX = (canvas.width - mapWidth * scale) / 2;
+                offsetY = (canvas.height - mapHeight * scale) / 2;
+                drawMap();
+                infoText.innerHTML = `<p class="text-gray-400">Click on a station to see details.</p>`;
+            }
+
+            canvas.addEventListener('wheel', handleZoom);
+            canvas.addEventListener('mousedown', handlePanStart);
+            canvas.addEventListener('mousemove', handlePan);
+            canvas.addEventListener('mouseup', handlePanEnd);
+            canvas.addEventListener('mouseleave', handlePanEnd);
+            canvas.addEventListener('click', (event) => {
+                if (!isDragging) {
+                    const rect = canvas.getBoundingClientRect();
+                    const mouseX = event.clientX - rect.left;
+                    const mouseY = event.clientY - rect.top;
+                    const clickedStop = getClickedStop(mouseX, mouseY);
+                    if (clickedStop) {
+                        showInfo(clickedStop);
+                    }
+                }
+            });
+
+            resetButton.addEventListener('click', resetView);
+
+            window.addEventListener('resize', resizeCanvas);
+            resizeCanvas();
+        });
+    </script>
+</body>
+</html>
